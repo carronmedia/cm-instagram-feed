@@ -20,7 +20,7 @@ Both modes use identical placeholder URLs (`https://picsum.photos/seed/insta1/60
 
 ### State Management Pattern
 Instagram connection uses WordPress Options API:
-- `cm_instagram_access_token` - Basic Display API token
+- `cm_instagram_access_token` - Instagram API with Instagram Login token (long-lived, 60 days)
 - `cm_instagram_username` / `cm_instagram_user_id` - User info
 - Cache key: `cm_instagram_posts_{md5(token)}` (1 hour TTL)
 
@@ -72,7 +72,7 @@ Custom admin page at `Settings → Instagram Feed` ([cm-instagram-feed.php#L206-
 ## Critical Integration Points
 
 ### Instagram API Flow
-1. User generates token via Facebook Developers (Basic Display API)
+1. User generates token via Meta for Developers (Instagram API with Instagram Login; requires a Business/Creator account)
 2. Plugin validates token at `/graph.instagram.com/me` ([cm-instagram-feed.php#L145-L154](../cm-instagram-feed.php#L145-L154))
 3. Fetch posts from `/graph.instagram.com/me/media` with fields: `id,caption,media_type,media_url,thumbnail_url,permalink,timestamp`
 4. Store 25 posts reversed (newest first), display 4

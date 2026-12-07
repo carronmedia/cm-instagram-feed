@@ -398,20 +398,19 @@ function cm_instagram_feed_settings_page() {
 				<div class="cm-instagram-steps">
 					<h3 style="margin-top: 0;"><?php esc_html_e( 'How to Get Your Access Token:', 'cm-instagram-feed' ); ?></h3>
 					<ol>
+						<li><?php esc_html_e( 'Make sure your Instagram account is a Business or Creator (professional) account. Personal accounts are not supported. In the Instagram app, go to Settings > Account type and tools > Switch to professional account.', 'cm-instagram-feed' ); ?></li>
 						<li>
 							<?php
 							echo wp_kses(
-								__( 'Go to <a href="https://developers.facebook.com/apps/" target="_blank">Facebook Developers</a> and log in with your Facebook account.', 'cm-instagram-feed' ),
+								__( 'Go to <a href="https://developers.facebook.com/apps/" target="_blank">Meta for Developers</a>, log in and click "Create App".', 'cm-instagram-feed' ),
 								array( 'a' => array( 'href' => array(), 'target' => array() ) )
 							);
 							?>
 						</li>
-						<li><?php esc_html_e( 'Create a new app (select "Business" type, then "Other" for use case).', 'cm-instagram-feed' ); ?></li>
-						<li><?php esc_html_e( 'In your app dashboard, add the "Instagram Basic Display" product.', 'cm-instagram-feed' ); ?></li>
-						<li><?php esc_html_e( 'In "Instagram Basic Display" settings, add your Instagram account as a test user.', 'cm-instagram-feed' ); ?></li>
-						<li><?php esc_html_e( 'Go to Instagram Settings > Apps and Websites and accept the authorization.', 'cm-instagram-feed' ); ?></li>
-						<li><?php esc_html_e( 'Back in Facebook Developers, go to "Basic Display" > "User Token Generator" and click "Generate Token" for your account.', 'cm-instagram-feed' ); ?></li>
-						<li><?php esc_html_e( 'Copy the generated token and paste it below.', 'cm-instagram-feed' ); ?></li>
+						<li><?php esc_html_e( 'Enter an app name and contact email. When asked to choose a use case, select "Manage messaging and content on Instagram", then finish creating the app.', 'cm-instagram-feed' ); ?></li>
+						<li><?php esc_html_e( 'On your app Dashboard, under "Use cases on this app", click "Manage messaging and content on Instagram".', 'cm-instagram-feed' ); ?></li>
+						<li><?php esc_html_e( 'Open "API setup with Instagram login". Under "Generate access tokens", click "Add account" and log in to your Instagram account to grant access.', 'cm-instagram-feed' ); ?></li>
+						<li><?php esc_html_e( 'Click "Generate token" next to your account, then copy the token and paste it below. Tokens last 60 days; this plugin refreshes them automatically.', 'cm-instagram-feed' ); ?></li>
 					</ol>
 				</div>
 				
