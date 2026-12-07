@@ -171,8 +171,8 @@ const CMInstagramFeedEdit = ({ attributes, setAttributes }) => {
 											srcSet={post.image?.srcset || undefined}
 											sizes={post.image?.srcset ? post.image.sizes : undefined}
 											alt={post.caption ? post.caption.substring(0, 100) : __('Instagram post', 'cm-instagram-feed')}
-											width={post.image?.width || 375}
-											height={post.image?.height || 375}
+											width={post.image?.width || 300}
+											height={post.image?.height || 400}
 											loading="lazy"
 											decoding="async"
 										/>

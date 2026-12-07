@@ -114,13 +114,13 @@ function cm_instagram_feed_get_image( $post ) {
 	}
 
 	// Not cached (yet): fall back to Instagram's URL. The real dimensions are
-	// unknown, so use the rendered box size from style.scss.
+	// unknown, so use the 3:4 box shape from style.scss.
 	return array(
 		'src'    => cm_instagram_feed_remote_image_url( $post ),
 		'srcset' => '',
 		'sizes'  => '',
-		'width'  => 375,
-		'height' => 375,
+		'width'  => 300,
+		'height' => 400,
 	);
 }
 
