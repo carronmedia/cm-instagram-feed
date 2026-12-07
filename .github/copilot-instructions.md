@@ -24,6 +24,8 @@ Instagram connection uses WordPress Options API:
 - `cm_instagram_username` / `cm_instagram_user_id` - User info
 - Cache key: `cm_instagram_posts_{md5(token)}` (1 hour TTL)
 
+**Image cache**: [includes/image-cache.php](../includes/image-cache.php) keeps resized copies (480/768/1080px JPEGs, never upscaled) of the newest 12 posts in `uploads/cm-instagram-feed/` — not the Media Library. A fresh API fetch in `cm_instagram_feed_fetch_posts()` queues the `cm_instagram_feed_sync_images` WP-Cron event, which downloads new posts and deletes files for posts no longer in the feed. Manifest option: `cm_instagram_image_cache` (media ID → sizes). `cm_instagram_feed_get_image()` returns src/srcset for templates and REST, falling back to the remote URL until cached. "Clear Feed Cache" and disconnect wipe it.
+
 **Token refresh**: Automatic WP Cron job every 50 days ([cm-instagram-feed.php#L497-L516](../cm-instagram-feed.php#L497-L516)) prevents 60-day expiration
 
 ### Frontend Enhancement

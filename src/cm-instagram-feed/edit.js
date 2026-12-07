@@ -167,8 +167,14 @@ const CMInstagramFeedEdit = ({ attributes, setAttributes }) => {
 								<div key={post.id} className="cm-instagram-feed__item">
 									<div className="cm-instagram-feed__image-wrapper">
 										<img
-											src={post.media_type === 'VIDEO' ? post.thumbnail_url : post.media_url}
+											src={post.image?.src || (post.media_type === 'VIDEO' ? post.thumbnail_url : post.media_url)}
+											srcSet={post.image?.srcset || undefined}
+											sizes={post.image?.srcset ? post.image.sizes : undefined}
 											alt={post.caption ? post.caption.substring(0, 100) : __('Instagram post', 'cm-instagram-feed')}
+											width={post.image?.width || 375}
+											height={post.image?.height || 375}
+											loading="lazy"
+											decoding="async"
 										/>
 										{post.media_type === 'VIDEO' && (
 											<span className="cm-instagram-feed__video-icon">▶</span>

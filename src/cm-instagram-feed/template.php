@@ -51,39 +51,14 @@ $is_preview     = false;
 $posts          = array();
 
 if ( $is_connected ) {
-		// Get cached posts or fetch from API
-		$cache_key = 'cm_instagram_posts_' . md5( $access_token );
-		$posts     = get_transient( $cache_key );
+		$posts = cm_instagram_feed_fetch_posts();
 
-		if ( false === $posts ) {
-				$api_url = add_query_arg(
-						array(
-								'fields'       => 'id,caption,media_type,media_url,thumbnail_url,permalink,timestamp',
-								'access_token' => $access_token,
-								'limit'        => 25,
-						),
-						'https://graph.instagram.com/me/media'
-				);
-
-				$response = wp_remote_get( $api_url );
-
-				if ( ! is_wp_error( $response ) && 200 === wp_remote_retrieve_response_code( $response ) ) {
-						$body = wp_remote_retrieve_body( $response );
-						$data = json_decode( $body, true );
-
-						if ( isset( $data['data'] ) ) {
-							$posts = cm_instagram_feed_sort_posts_newest_first( $data['data'] );
-								set_transient( $cache_key, $posts, HOUR_IN_SECONDS );
-						}
-				}
+		if ( is_wp_error( $posts ) ) {
+				$posts = array();
 		}
-
-				$posts = cm_instagram_feed_sort_posts_newest_first( $posts );
 
 		// Limit posts to number specified in attributes
-		if ( ! empty( $posts ) ) {
-				$posts = array_slice( $posts, 0, $number_of_posts );
-		}
+		$posts = array_slice( $posts, 0, $number_of_posts );
 }
 
 // If not connected or no posts, use placeholder posts
@@ -127,9 +102,7 @@ $wrapper_attributes = get_block_wrapper_attributes( array( 'class' => $wrapper_c
 		>
 				<div class="swiper-wrapper cm-swiper-wrapper">
 						<?php foreach ( $posts as $post ) : 
-								$image_url = 'VIDEO' === $post['media_type'] && ! empty( $post['thumbnail_url'] ) 
-										? $post['thumbnail_url'] 
-										: $post['media_url'];
+								$image     = cm_instagram_feed_get_image( $post );
 								$caption   = isset( $post['caption'] ) ? $post['caption'] : '';
 								$permalink = isset( $post['permalink'] ) ? $post['permalink'] : '#';
 						?>
@@ -141,9 +114,16 @@ $wrapper_attributes = get_block_wrapper_attributes( array( 'class' => $wrapper_c
 										>
 												<div class="cm-instagram-feed__image-wrapper">
 														<img 
-																src="<?php echo esc_url( $image_url ); ?>" 
+																src="<?php echo esc_url( $image['src'] ); ?>"
+																<?php if ( $image['srcset'] ) : ?>
+																srcset="<?php echo esc_attr( $image['srcset'] ); ?>"
+																sizes="<?php echo esc_attr( $image['sizes'] ); ?>"
+																<?php endif; ?>
 																alt="<?php echo esc_attr( $caption ? substr( $caption, 0, 100 ) : __( 'Instagram post', 'cm-instagram-feed' ) ); ?>"
+																width="<?php echo (int) $image['width']; ?>"
+																height="<?php echo (int) $image['height']; ?>"
 																loading="lazy"
+																decoding="async"
 														/>
 														<?php if ( 'VIDEO' === $post['media_type'] ) : ?>
 																<span class="cm-instagram-feed__video-icon" aria-hidden="true">▶</span>

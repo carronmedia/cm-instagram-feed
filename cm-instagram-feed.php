@@ -24,6 +24,7 @@ define( 'CM_INSTAGRAM_FEED_PLUGIN_SLUG', 'cm-instagram-feed' );
 define( 'CM_INSTAGRAM_FEED_GITHUB_URL', 'https://github.com/carronmedia/cm-instagram-feed/' );
 
 require_once CM_INSTAGRAM_FEED_PATH . 'includes/plugin-update-checker/plugin-update-checker.php';
+require_once CM_INSTAGRAM_FEED_PATH . 'includes/image-cache.php';
 
 use YahnisElsts\PluginUpdateChecker\v5\PucFactory;
 
@@ -125,12 +126,13 @@ function cm_instagram_feed_handle_form_submission() {
 
 		if ( ! empty( $access_token ) ) {
 			delete_transient( 'cm_instagram_posts_' . md5( $access_token ) );
+			cm_instagram_feed_clear_image_cache();
 
 			set_transient(
 				'cm_instagram_message',
 				array(
 					'type'    => 'success',
-					'message' => __( 'Instagram feed cache cleared successfully.', 'cm-instagram-feed' ),
+					'message' => __( 'Instagram feed and image cache cleared successfully.', 'cm-instagram-feed' ),
 				),
 				60
 			);
@@ -167,6 +169,7 @@ function cm_instagram_feed_handle_form_submission() {
 		if ( $access_token ) {
 			delete_transient( 'cm_instagram_posts_' . md5( $access_token ) );
 		}
+		cm_instagram_feed_clear_image_cache();
 		
 		set_transient( 'cm_instagram_message', array(
 			'type'    => 'success',
@@ -505,9 +508,24 @@ function cm_instagram_feed_sort_posts_newest_first( $posts ) {
 }
 
 /**
- * Fetch Instagram posts from API
+ * Transient key for the cached feed of the connected account.
+ *
+ * @return string Empty if no account is connected.
  */
-function cm_instagram_feed_get_posts( $request ) {
+function cm_instagram_feed_cache_key() {
+	$access_token = get_option( 'cm_instagram_access_token' );
+
+	return empty( $access_token ) ? '' : 'cm_instagram_posts_' . md5( $access_token );
+}
+
+/**
+ * Get the feed's posts, newest first, from the cache or the Instagram API.
+ *
+ * A fresh fetch also queues a sync of the local image cache.
+ *
+ * @return array|WP_Error
+ */
+function cm_instagram_feed_fetch_posts() {
 	$access_token = get_option( 'cm_instagram_access_token' );
 	
 	if ( empty( $access_token ) ) {
@@ -519,12 +537,11 @@ function cm_instagram_feed_get_posts( $request ) {
 	}
 	
 	// Get cached posts
-	$cache_key    = 'cm_instagram_posts_' . md5( $access_token );
+	$cache_key    = cm_instagram_feed_cache_key();
 	$cached_posts = get_transient( $cache_key );
 	
 	if ( false !== $cached_posts ) {
-		$cached_posts = cm_instagram_feed_sort_posts_newest_first( $cached_posts );
-		return rest_ensure_response( $cached_posts );
+		return cm_instagram_feed_sort_posts_newest_first( $cached_posts );
 	}
 	
 	// Fetch from API
@@ -577,7 +594,29 @@ function cm_instagram_feed_get_posts( $request ) {
 	
 	// Cache for 1 hour
 	set_transient( $cache_key, $posts, HOUR_IN_SECONDS );
+
+	// Download/resize images for new posts and remove ones no longer in the feed.
+	cm_instagram_feed_schedule_image_sync();
 	
+	return $posts;
+}
+
+/**
+ * REST callback: the feed's posts, each with an `image` field holding the
+ * locally cached image attributes (or the remote URL until it is cached).
+ */
+function cm_instagram_feed_get_posts( $request ) {
+	$posts = cm_instagram_feed_fetch_posts();
+
+	if ( is_wp_error( $posts ) ) {
+		return $posts;
+	}
+
+	foreach ( $posts as &$post ) {
+		$post['image'] = cm_instagram_feed_get_image( $post );
+	}
+	unset( $post );
+
 	return rest_ensure_response( $posts );
 }
 
@@ -634,5 +673,6 @@ add_filter( 'cron_schedules', 'cm_instagram_feed_cron_schedules' );
 // Clean up on deactivation
 function cm_instagram_feed_deactivate() {
 	wp_clear_scheduled_hook( 'cm_instagram_refresh_token' );
+	wp_clear_scheduled_hook( CM_INSTAGRAM_FEED_IMAGE_SYNC_HOOK );
 }
 register_deactivation_hook( __FILE__, 'cm_instagram_feed_deactivate' );
