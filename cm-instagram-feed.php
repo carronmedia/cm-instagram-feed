@@ -128,14 +128,39 @@ function cm_instagram_feed_handle_form_submission() {
 			delete_transient( 'cm_instagram_posts_' . md5( $access_token ) );
 			cm_instagram_feed_clear_image_cache();
 
-			set_transient(
-				'cm_instagram_message',
-				array(
+			// Rebuild now rather than waiting for WP-Cron.
+			$posts = cm_instagram_feed_fetch_posts();
+
+			if ( is_wp_error( $posts ) ) {
+				$message = array(
+					'type'    => 'error',
+					'message' => sprintf(
+						/* translators: %s: error message */
+						__( 'Cache cleared, but the feed could not be fetched: %s', 'cm-instagram-feed' ),
+						$posts->get_error_message()
+					),
+				);
+			} else {
+				wp_unschedule_hook( CM_INSTAGRAM_FEED_IMAGE_SYNC_HOOK );
+				cm_instagram_feed_sync_images();
+
+				$status  = get_option( CM_INSTAGRAM_FEED_IMAGE_SYNC_STATUS, array() );
+				$message = empty( $status ) ? array(
+					// Another sync held the lock; it will finish the job.
 					'type'    => 'success',
-					'message' => __( 'Instagram feed and image cache cleared successfully.', 'cm-instagram-feed' ),
-				),
-				60
-			);
+					'message' => __( 'Instagram feed cache cleared. Images are being rebuilt in the background.', 'cm-instagram-feed' ),
+				) : array(
+					'type'    => empty( $status['errors'] ) ? 'success' : 'warning',
+					'message' => sprintf(
+						/* translators: 1: posts with cached images, 2: posts that should have them */
+						__( 'Instagram feed cache cleared and rebuilt. Images cached for %1$d of %2$d posts.', 'cm-instagram-feed' ),
+						$status['cached'] ?? 0,
+						$status['total'] ?? 0
+					),
+				);
+			}
+
+			set_transient( 'cm_instagram_message', $message, 60 );
 		} else {
 			set_transient(
 				'cm_instagram_message',
@@ -389,6 +414,32 @@ function cm_instagram_feed_settings_page() {
 						<?php esc_html_e( 'Clear Feed Cache', 'cm-instagram-feed' ); ?>
 					</button>
 				</form>
+
+				<?php $image_status = get_option( CM_INSTAGRAM_FEED_IMAGE_SYNC_STATUS ); ?>
+				<p class="description" style="margin-top: 12px;">
+					<?php
+					if ( $image_status ) {
+						printf(
+							/* translators: 1: posts with cached images, 2: posts that should have them, 3: time since last sync */
+							esc_html__( 'Image cache: %1$d of %2$d posts cached, last updated %3$s ago.', 'cm-instagram-feed' ),
+							(int) $image_status['cached'],
+							(int) $image_status['total'],
+							esc_html( human_time_diff( $image_status['time'] ) )
+						);
+					} elseif ( wp_next_scheduled( CM_INSTAGRAM_FEED_IMAGE_SYNC_HOOK ) ) {
+						esc_html_e( 'Image cache: waiting for WP-Cron to build it. If this persists, WP-Cron may not be running; Clear Feed Cache builds it immediately.', 'cm-instagram-feed' );
+					} else {
+						esc_html_e( 'Image cache: not built yet. It is built when the feed next refreshes, or immediately with Clear Feed Cache.', 'cm-instagram-feed' );
+					}
+					?>
+				</p>
+				<?php if ( ! empty( $image_status['errors'] ) ) : ?>
+					<ul class="description" style="margin-top: 4px; color: #b32d2e;">
+						<?php foreach ( $image_status['errors'] as $image_error ) : ?>
+							<li><?php echo esc_html( $image_error ); ?></li>
+						<?php endforeach; ?>
+					</ul>
+				<?php endif; ?>
 			</div>
 			
 		<?php else : ?>
@@ -541,7 +592,9 @@ function cm_instagram_feed_fetch_posts() {
 	$cached_posts = get_transient( $cache_key );
 	
 	if ( false !== $cached_posts ) {
-		return cm_instagram_feed_sort_posts_newest_first( $cached_posts );
+		$cached_posts = cm_instagram_feed_sort_posts_newest_first( $cached_posts );
+		cm_instagram_feed_maybe_schedule_image_sync( $cached_posts );
+		return $cached_posts;
 	}
 	
 	// Fetch from API

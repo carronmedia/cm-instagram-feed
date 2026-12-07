@@ -25,6 +25,9 @@ const CM_INSTAGRAM_FEED_MAX_CACHED_POSTS = 12;
 /** Option holding the manifest: media ID => list of generated sizes (ascending width). */
 const CM_INSTAGRAM_FEED_IMAGE_MANIFEST = 'cm_instagram_image_cache';
 
+/** Option holding the outcome of the last sync, shown on the settings page. */
+const CM_INSTAGRAM_FEED_IMAGE_SYNC_STATUS = 'cm_instagram_image_sync_status';
+
 /** Cron hook for the image sync job. */
 const CM_INSTAGRAM_FEED_IMAGE_SYNC_HOOK = 'cm_instagram_feed_sync_images';
 
@@ -131,6 +134,33 @@ function cm_instagram_feed_schedule_image_sync() {
 }
 
 /**
+ * Queue a sync if any of the posts that may be displayed have no cached images.
+ *
+ * Covers the cases a fresh fetch does not: the plugin being updated while a
+ * feed cache exists, and earlier downloads that failed. Throttled so that a
+ * persistently failing image is retried at most every 15 minutes.
+ *
+ * @param array $posts Feed posts, newest first.
+ */
+function cm_instagram_feed_maybe_schedule_image_sync( $posts ) {
+	if ( get_transient( 'cm_instagram_image_sync_throttle' ) ) {
+		return;
+	}
+
+	$manifest = get_option( CM_INSTAGRAM_FEED_IMAGE_MANIFEST, array() );
+
+	foreach ( array_slice( $posts, 0, CM_INSTAGRAM_FEED_MAX_CACHED_POSTS ) as $post ) {
+		$id = cm_instagram_feed_sanitize_media_id( $post['id'] ?? '' );
+
+		if ( '' !== $id && ! isset( $manifest[ $id ] ) ) {
+			set_transient( 'cm_instagram_image_sync_throttle', 1, 15 * MINUTE_IN_SECONDS );
+			cm_instagram_feed_schedule_image_sync();
+			return;
+		}
+	}
+}
+
+/**
  * Bring the image cache in line with the cached feed: download and resize
  * images for new posts, delete images for posts no longer in the feed.
  */
@@ -151,6 +181,7 @@ function cm_instagram_feed_sync_images() {
 	$dir = cm_instagram_feed_image_dir();
 
 	if ( ! wp_mkdir_p( $dir['path'] ) ) {
+		cm_instagram_feed_record_image_sync( 0, 0, array( sprintf( 'Could not create directory %s', $dir['path'] ) ) );
 		delete_transient( $lock );
 		return;
 	}
@@ -166,6 +197,7 @@ function cm_instagram_feed_sync_images() {
 	$keep       = array();
 	$started    = time();
 	$incomplete = false;
+	$errors     = array();
 
 	foreach ( array_slice( $posts, 0, CM_INSTAGRAM_FEED_MAX_CACHED_POSTS ) as $post ) {
 		$id = cm_instagram_feed_sanitize_media_id( $post['id'] ?? '' );
@@ -188,7 +220,9 @@ function cm_instagram_feed_sync_images() {
 
 		$sizes = cm_instagram_feed_cache_image( $id, cm_instagram_feed_remote_image_url( $post ), $dir['path'] );
 
-		if ( $sizes ) {
+		if ( is_wp_error( $sizes ) ) {
+			$errors[] = sprintf( 'Post %s: %s', $id, $sizes->get_error_message() );
+		} else {
 			$manifest[ $id ] = $sizes;
 		}
 	}
@@ -197,6 +231,7 @@ function cm_instagram_feed_sync_images() {
 	update_option( CM_INSTAGRAM_FEED_IMAGE_MANIFEST, $manifest, false );
 
 	cm_instagram_feed_delete_unlisted_images( $dir['path'], $manifest );
+	cm_instagram_feed_record_image_sync( count( $manifest ), count( $keep ), $errors );
 
 	delete_transient( $lock );
 
@@ -207,22 +242,42 @@ function cm_instagram_feed_sync_images() {
 add_action( CM_INSTAGRAM_FEED_IMAGE_SYNC_HOOK, 'cm_instagram_feed_sync_images' );
 
 /**
+ * Store the outcome of a sync for the settings page.
+ *
+ * @param int      $cached Posts with cached images.
+ * @param int      $total  Posts that should have cached images.
+ * @param string[] $errors Problems encountered.
+ */
+function cm_instagram_feed_record_image_sync( $cached, $total, $errors ) {
+	update_option(
+		CM_INSTAGRAM_FEED_IMAGE_SYNC_STATUS,
+		array(
+			'time'   => time(),
+			'cached' => $cached,
+			'total'  => $total,
+			'errors' => array_slice( $errors, 0, 5 ),
+		),
+		false
+	);
+}
+
+/**
  * Download one image and save it at each configured width.
  *
  * @param string $id   Sanitized media ID, used in the filenames.
  * @param string $url  Remote image URL.
  * @param string $path Cache directory.
- * @return array|null Sizes saved (ascending width), or null on failure.
+ * @return array|WP_Error Sizes saved (ascending width).
  */
 function cm_instagram_feed_cache_image( $id, $url, $path ) {
 	if ( empty( $url ) ) {
-		return null;
+		return new WP_Error( 'no_image', 'No image URL' );
 	}
 
 	$tmp = download_url( $url, 30 );
 
 	if ( is_wp_error( $tmp ) ) {
-		return null;
+		return $tmp;
 	}
 
 	// The temp file has no image extension, so detect the type from its contents.
@@ -230,14 +285,14 @@ function cm_instagram_feed_cache_image( $id, $url, $path ) {
 
 	if ( ! $mime ) {
 		wp_delete_file( $tmp );
-		return null;
+		return new WP_Error( 'not_image', 'Downloaded file is not an image' );
 	}
 
 	$editor = wp_get_image_editor( $tmp, array( 'mime_type' => $mime ) );
 
 	if ( is_wp_error( $editor ) ) {
 		wp_delete_file( $tmp );
-		return null;
+		return $editor;
 	}
 
 	$editor->set_quality( 82 );
@@ -255,15 +310,22 @@ function cm_instagram_feed_cache_image( $id, $url, $path ) {
 
 	// Resize largest to smallest, reusing the same editor.
 	$sizes = array();
+	$error = null;
 
 	foreach ( $widths as $width ) {
-		if ( $editor->get_size()['width'] > $width && is_wp_error( $editor->resize( $width, null, false ) ) ) {
-			break;
+		if ( $editor->get_size()['width'] > $width ) {
+			$resized = $editor->resize( $width, null, false );
+
+			if ( is_wp_error( $resized ) ) {
+				$error = $resized;
+				break;
+			}
 		}
 
 		$saved = $editor->save( "{$path}/{$id}-{$width}.jpg", 'image/jpeg' );
 
 		if ( is_wp_error( $saved ) ) {
+			$error = $saved;
 			break;
 		}
 
@@ -276,7 +338,11 @@ function cm_instagram_feed_cache_image( $id, $url, $path ) {
 
 	wp_delete_file( $tmp );
 
-	return $sizes ? array_reverse( $sizes ) : null;
+	if ( empty( $sizes ) ) {
+		return $error ?: new WP_Error( 'not_saved', 'No sizes could be saved' );
+	}
+
+	return array_reverse( $sizes );
 }
 
 /**
@@ -306,5 +372,7 @@ function cm_instagram_feed_delete_unlisted_images( $path, $manifest ) {
  */
 function cm_instagram_feed_clear_image_cache() {
 	delete_option( CM_INSTAGRAM_FEED_IMAGE_MANIFEST );
+	delete_option( CM_INSTAGRAM_FEED_IMAGE_SYNC_STATUS );
+	delete_transient( 'cm_instagram_image_sync_throttle' );
 	cm_instagram_feed_delete_unlisted_images( cm_instagram_feed_image_dir()['path'], array() );
 }

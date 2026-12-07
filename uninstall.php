@@ -27,9 +27,11 @@ function cm_instagram_feed_uninstall_site() {
 	delete_option( 'cm_instagram_username' );
 	delete_option( 'cm_instagram_user_id' );
 	delete_option( 'cm_instagram_image_cache' );
+	delete_option( 'cm_instagram_image_sync_status' );
 
 	delete_transient( 'cm_instagram_message' );
 	delete_transient( 'cm_instagram_image_sync_lock' );
+	delete_transient( 'cm_instagram_image_sync_throttle' );
 
 	wp_clear_scheduled_hook( 'cm_instagram_refresh_token' );
 	wp_clear_scheduled_hook( 'cm_instagram_feed_sync_images' );
